@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ubuntu phase of a Harvester node: pre-flight checks, wait for dependencies, kexec into the
+# Bootstrap phase (openSUSE Leap or Ubuntu image) of a Harvester node: pre-flight checks, wait for dependencies, kexec into the
 # unattended installer. Runs as the GCE startup script (output on the serial console, prefix HV-KEXEC).
 # Once the installer has written the disk this script is gone with Ubuntu, so it only ever runs here.
 set -euo pipefail
@@ -56,8 +56,12 @@ log "cluster is up, joining"
 
 # ---- 7. kexec into the installer
 if ! command -v kexec >/dev/null; then
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq kexec-tools >/dev/null
+  if command -v zypper >/dev/null; then
+    zypper -n --quiet install --no-recommends kexec-tools >/dev/null
+  else
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq kexec-tools >/dev/null
+  fi
 fi
 mkdir -p /root/hv && cd /root/hv
 curl -fsS --retry 5 -o vmlinuz "$BASE/harvester-$V-vmlinuz-amd64"

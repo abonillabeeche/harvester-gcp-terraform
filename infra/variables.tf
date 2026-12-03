@@ -163,3 +163,14 @@ variable "data_disks" {
   }))
   default = []
 }
+
+variable "bootstrap_image" {
+  description = <<-EOT
+    Image the metal nodes and the boot server start from before Harvester replaces it. Needs UEFI_COMPATIBLE and
+    IDPF (C3 metal's NIC). openSUSE Leap carries no premium license. Avoid premium images such as on-demand SLES:
+    GCE keeps the image license on the boot disk, so it would keep billing after Harvester is installed.
+    Changing it never recreates existing nodes (ignore_changes).
+  EOT
+  type        = string
+  default     = "opensuse-cloud/opensuse-leap"
+}

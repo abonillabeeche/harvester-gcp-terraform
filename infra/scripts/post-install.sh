@@ -67,7 +67,7 @@ kubectl get nodes -o wide
 # Only configs of nodes that have joined; a node added later keeps its config until it is Ready too.
 READY_NODES=$(kubectl get nodes --no-headers | awk '$2=="Ready"{print $1}' | tr '\n' ' ')
 say "removing served install configs of joined nodes from the boot server: $READY_NODES"
-ssh "${SSHO[@]}" "$USER_@$BOOT" "sudo sh -c 'cd /var/www/html/$BOOTPATH && for n in $READY_NODES; do touch \$n.joined; rm -f \$n.yaml; done; ls'"
+ssh "${SSHO[@]}" "$USER_@$BOOT" "sudo sh -c 'cd \$(cat /etc/hv-boot-dir 2>/dev/null || echo /var/www/html/$BOOTPATH) && for n in $READY_NODES; do touch \$n.joined; rm -f \$n.yaml; done; ls'"
 
 say "enabling Kube-OVN"
 kubectl -n kube-system patch addons.harvesterhci.io kubeovn-operator --type merge -p '{"spec":{"enabled":true}}' >/dev/null

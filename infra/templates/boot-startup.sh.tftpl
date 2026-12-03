@@ -5,15 +5,24 @@ set -euo pipefail
 log() { echo "HV-BOOT: $*"; }
 
 V='${version}'
-DIR=/var/www/html/${boot_path}
 MD=http://169.254.169.254/computeMetadata/v1/instance/attributes
 U=https://releases.rancher.com/harvester/$V
 
-if ! command -v nginx >/dev/null; then
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx >/dev/null
+# nginx from the distribution: openSUSE (zypper, web root /srv/www/htdocs) or Debian/Ubuntu (apt, /var/www/html)
+if command -v zypper >/dev/null; then
+  WEBROOT=/srv/www/htdocs
+  command -v nginx >/dev/null || zypper -n --quiet install --no-recommends nginx >/dev/null
+else
+  WEBROOT=/var/www/html
+  if ! command -v nginx >/dev/null; then
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx >/dev/null
+  fi
+  rm -f /var/www/html/index.nginx-debian.html
 fi
-rm -f /var/www/html/index.nginx-debian.html
+systemctl enable --now nginx >/dev/null 2>&1 || true
+DIR=$WEBROOT/${boot_path}
+echo "$DIR" > /etc/hv-boot-dir   # read by the config publisher and by post-install.sh
 mkdir -p "$DIR"
 cd "$DIR"
 
@@ -41,7 +50,7 @@ fi
 cat > /usr/local/sbin/hv-publish-configs <<'PUB'
 #!/bin/bash
 set -u
-DIR=/var/www/html/${boot_path}
+DIR=$(cat /etc/hv-boot-dir)
 MD=http://169.254.169.254/computeMetadata/v1/instance/attributes
 keys=$(curl -fsS -H 'Metadata-Flavor: Google' "$MD/") || exit 0
 for k in $(echo "$keys" | grep '^hv-config-'); do

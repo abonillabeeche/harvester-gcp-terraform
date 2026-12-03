@@ -122,7 +122,7 @@ resource "google_compute_instance" "boot" {
 
   boot_disk {
     initialize_params {
-      image = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"
+      image = var.bootstrap_image
       size  = var.boot_server.disk_size_gb
     }
   }
@@ -175,7 +175,7 @@ resource "google_compute_instance" "node" {
   boot_disk {
     interface = each.value.metal ? null : "NVME"
     initialize_params {
-      image = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"
+      image = var.bootstrap_image
       type  = "hyperdisk-balanced" # metal only takes Hyperdisk
       size  = each.value.disk_size_gb
     }

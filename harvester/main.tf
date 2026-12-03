@@ -158,10 +158,31 @@ resource "harvester_ssh_key" "key" {
 # VMs as plain KubeVirt manifests. harvester_virtualmachine (provider v1.9.1) creates them but then fails to read
 # them back: Harvester v1.10 switches overlay NICs to the "managedTap" binding, which the provider rejects with
 # "unsupported type found on network overlay".
+# Root disks as Terraform-owned PVCs cloned from the image (same as the UI: image StorageClass + imageId annotation).
+# Owning them means `terraform destroy` deletes them after the VMs and before the images.
+resource "kubernetes_persistent_volume_claim_v1" "rootdisk" {
+  count = var.vm_count
+  metadata {
+    name        = format("%s-%02d-rootdisk", var.vm.prefix, count.index + 1)
+    namespace   = var.namespace
+    annotations = { "harvesterhci.io/imageId" = "${var.namespace}/${local.image_keys[count.index % length(local.image_keys)]}" }
+  }
+  spec {
+    access_modes       = ["ReadWriteMany"]
+    volume_mode        = "Block"
+    storage_class_name = harvester_image.img[local.image_keys[count.index % length(local.image_keys)]].volume_storage_class_name
+    resources {
+      requests = { storage = var.vm.disk }
+    }
+  }
+  wait_until_bound = false
+}
+
 resource "kubectl_manifest" "vm" {
   count             = var.vm_count
   server_side_apply = true
   wait_for_rollout  = false
+  wait              = true # on destroy, wait until the VM (and its pod's overlay IP) is really gone
   yaml_body = yamlencode({
     apiVersion = "kubevirt.io/v1"
     kind       = "VirtualMachine"
@@ -169,21 +190,6 @@ resource "kubectl_manifest" "vm" {
       name      = format("%s-%02d", var.vm.prefix, count.index + 1)
       namespace = var.namespace
       labels    = { "tf-image" = local.image_keys[count.index % length(local.image_keys)] }
-      annotations = {
-        # Harvester creates the root PVC from the image (same mechanism the UI uses).
-        "harvesterhci.io/volumeClaimTemplates" = jsonencode([{
-          metadata = {
-            name        = format("%s-%02d-rootdisk", var.vm.prefix, count.index + 1)
-            annotations = { "harvesterhci.io/imageId" = "${var.namespace}/${local.image_keys[count.index % length(local.image_keys)]}" }
-          }
-          spec = {
-            accessModes      = ["ReadWriteMany"]
-            volumeMode       = "Block"
-            storageClassName = harvester_image.img[local.image_keys[count.index % length(local.image_keys)]].volume_storage_class_name
-            resources        = { requests = { storage = var.vm.disk } }
-          }
-        }])
-      }
     }
     spec = {
       runStrategy = "RerunOnFailure"
@@ -207,7 +213,7 @@ resource "kubectl_manifest" "vm" {
           }
           networks = [{ name = "overlay", multus = { networkName = "${var.namespace}/${var.overlay.name}" } }]
           volumes = [
-            { name = "rootdisk", persistentVolumeClaim = { claimName = format("%s-%02d-rootdisk", var.vm.prefix, count.index + 1) } },
+            { name = "rootdisk", persistentVolumeClaim = { claimName = kubernetes_persistent_volume_claim_v1.rootdisk[count.index].metadata[0].name } },
             { name = "cloudinit", cloudInitNoCloud = { userData = templatefile("${path.module}/templates/user-data.yaml.tftpl", {
               ssh_public_key = local.infra.ssh_public_key
               stress         = var.vm.stress

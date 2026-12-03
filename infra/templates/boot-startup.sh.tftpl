@@ -2,6 +2,7 @@
 # Boot server: download + verify Harvester artifacts, publish install configs from instance metadata.
 # Runs on every boot; idempotent. Output goes to the serial console (lines prefixed HV-BOOT).
 set -euo pipefail
+exec > >(tee -a /dev/ttyS0) 2>&1   # serial console, see node-startup.sh.tftpl
 log() { echo "HV-BOOT: $*"; }
 
 V='${version}'

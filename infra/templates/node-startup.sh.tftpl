@@ -3,6 +3,9 @@
 # unattended installer. Runs as the GCE startup script (output on the serial console, prefix HV-KEXEC).
 # Once the installer has written the disk this script is gone with Ubuntu, so it only ever runs here.
 set -euo pipefail
+# Copy all output to the serial console: Ubuntu's guest agent does that for startup scripts, openSUSE's only logs
+# to the journal, and the serial console is the only place to watch a metal node before Harvester runs.
+exec > >(tee -a /dev/ttyS0) 2>&1
 log()  { echo "HV-KEXEC[${name}]: $*"; }
 fail() { log "ABORT: $*"; log "fix the Terraform variable named above, terraform apply (metadata-only), then re-run this script without losing the metal host: gcloud compute instances reset <instance> (or ssh in: sudo google_metadata_script_runner startup)"; exit 1; }
 
@@ -23,7 +26,7 @@ log "nic $nic -> predictable name '$want' (config: ${nic_name})"
 [ "$want" = '${nic_name}' ] || fail "nodes[].nic_name must be '$want' for this shape, not '${nic_name}'"
 
 # ---- 3. install disk = the disk Ubuntu booted from
-root_src=$(findmnt -no SOURCE /)
+root_src=$(findmnt -nvo SOURCE /)   # -v: drop btrfs subvolume suffixes like [/@/.snapshots/1/snapshot] (openSUSE)
 root_disk=/dev/$(lsblk -no PKNAME "$root_src" | head -1)
 log "boot disk $root_disk (config: ${install_device})"
 # GCE metal puts every Hyperdisk on ONE NVMe controller as namespaces (nvme0n1, nvme0n2, ...) and the

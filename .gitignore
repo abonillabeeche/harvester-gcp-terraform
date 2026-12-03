@@ -1,0 +1,15 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+.terraform.tfstate.lock.info
+
+# Secrets / generated
+kubeconfig*.yaml
+*.json.key
+cloud-sa.json
+
+.DS_Store

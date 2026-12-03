@@ -1,0 +1,67 @@
+#!/bin/bash
+# Ubuntu phase of a Harvester node: pre-flight checks, wait for dependencies, kexec into the
+# unattended installer. Runs as the GCE startup script (output on the serial console, prefix HV-KEXEC).
+# Once the installer has written the disk this script is gone with Ubuntu, so it only ever runs here.
+set -euo pipefail
+log()  { echo "HV-KEXEC[${name}]: $*"; }
+fail() { log "ABORT: $*"; log "fix the Terraform variable named above, terraform apply (metadata-only), then re-run this script without losing the metal host: gcloud compute instances reset <instance> (or ssh in: sudo google_metadata_script_runner startup)"; exit 1; }
+
+BASE='${base_url}'
+V='${version}'
+MD=http://169.254.169.254/computeMetadata/v1/instance
+
+# ---- 1. firmware: the installer refuses legacy BIOS
+[ -d /sys/firmware/efi ] || fail "booted in legacy BIOS; Harvester needs UEFI"
+[ "$(cat /proc/sys/kernel/kexec_load_disabled 2>/dev/null || echo 0)" = 0 ] || fail "kexec is disabled on this image"
+
+# ---- 2. NIC name the Harvester kernel will use (systemd policy: onboard > slot > path)
+nic=$(ip -o -4 route show default | awk '{print $5; exit}')
+props=$(udevadm test-builtin net_id "/sys/class/net/$nic" 2>/dev/null || true)
+pick() { echo "$props" | awk -F= -v k="$1" '$1==k{print $2; exit}'; }
+want=$(pick ID_NET_NAME_ONBOARD); [ -n "$want" ] || want=$(pick ID_NET_NAME_SLOT); [ -n "$want" ] || want=$(pick ID_NET_NAME_PATH)
+log "nic $nic -> predictable name '$want' (config: ${nic_name})"
+[ "$want" = '${nic_name}' ] || fail "nodes[].nic_name must be '$want' for this shape, not '${nic_name}'"
+
+# ---- 3. install disk = the disk Ubuntu booted from
+root_src=$(findmnt -no SOURCE /)
+root_disk=/dev/$(lsblk -no PKNAME "$root_src" | head -1)
+log "boot disk $root_disk (config: ${install_device})"
+# GCE metal puts every Hyperdisk on ONE NVMe controller as namespaces (nvme0n1, nvme0n2, ...) and the
+# numbering depends on attach order: with a data disk attached at create time the boot disk was nvme0n2.
+# So never trust the name; pin the install target by PCI path + namespace id (identical in every kernel).
+# Kernel args override the config file in the installer.
+[ "$root_disk" = '${install_device}' ] || log "NOTE: boot disk is $root_disk, not ${install_device}; installing by path instead"
+dev_bypath=$(for l in /dev/disk/by-path/*; do [ "$(readlink -f "$l")" = "$root_disk" ] && echo "$l" && break; done)
+[ -n "$dev_bypath" ] || fail "no /dev/disk/by-path link for $root_disk"
+log "install target pinned to $dev_bypath"
+
+# ---- 4. MTU: the fabric MTU is fixed when the instance starts
+md_mtu=$(curl -fsS -H 'Metadata-Flavor: Google' "$MD/network-interfaces/0/mtu")
+log "fabric MTU $md_mtu (config: ${mtu})"
+[ "$md_mtu" = '${mtu}' ] || fail "instance MTU is $md_mtu but var.mtu is ${mtu}. The VPC MTU was changed after this VM started: stop+start it (not reset) or set var.mtu=$md_mtu"
+
+# ---- 5. wait for the boot server to have verified artifacts
+log "waiting for boot server $BASE"
+for i in $(seq 1 180); do curl -fsS -o /dev/null "$BASE/READY" && break; sleep 20; done
+curl -fsS -o /dev/null "$BASE/READY" || fail "boot server never became READY (check its serial console, prefix HV-BOOT)"
+for i in $(seq 1 60); do curl -fsS -o /dev/null "$BASE/${name}.yaml" && break; sleep 10; done
+curl -fsS -o /dev/null "$BASE/${name}.yaml" || fail "config $BASE/${name}.yaml not published after 10 min (boot server timer hv-publish-configs)"
+
+%{ if role == "join" ~}
+# ---- 6. joiners wait for the first node's cluster behind the VIP
+log "waiting for https://${vip}/ping"
+until curl -sk -m 5 "https://${vip}/ping" | grep -q pong; do sleep 30; done
+log "cluster is up, joining"
+%{ endif ~}
+
+# ---- 7. kexec into the installer
+if ! command -v kexec >/dev/null; then
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq kexec-tools >/dev/null
+fi
+mkdir -p /root/hv && cd /root/hv
+curl -fsS --retry 5 -o vmlinuz "$BASE/harvester-$V-vmlinuz-amd64"
+curl -fsS --retry 5 -o initrd  "$BASE/harvester-$V-initrd-amd64"
+kexec -l vmlinuz --initrd=initrd --command-line="ip=dhcp net.ifnames=1 rd.cos.disable rd.noverifyssl console=tty1 console=ttyS0,115200 root=live:$BASE/harvester-$V-rootfs-amd64.squashfs harvester.install.automatic=true harvester.install.device=$dev_bypath harvester.install.config_url=$BASE/${name}.yaml"
+log "kexec loaded, switching to the Harvester installer"
+systemctl --no-block kexec

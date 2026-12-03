@@ -1,0 +1,41 @@
+# cp terraform.tfvars.example terraform.tfvars   (terraform.tfvars is git-ignored)
+
+project        = "my-gcp-project"
+name           = "hv"                     # prefix for every resource name
+admin_cidrs    = ["203.0.113.10/32"]      # your egress IP: curl -4 ifconfig.me
+ssh_public_key = "ssh-ed25519 AAAA... you@laptop"
+labels         = { owner = "me" }
+
+harvester_version = "v1.10.0-rc4"
+mtu               = 8896 # jumbo frames; GCE only applies the VPC MTU when an instance starts, so set it now
+
+# Zone printed by scripts/find-capacity.sh
+zone         = "europe-west1-b"
+machine_type = "c3-highcpu-192-metal"
+
+# One subnet per region that hosts nodes (the VPC is global). vip_cidr is the alias-IP range for the cluster VIP.
+subnets = {
+  "europe-west1" = { cidr = "10.60.5.0/24", vip_cidr = "10.61.5.0/24" }
+  # "europe-west4" = { cidr = "10.60.6.0/24", vip_cidr = "10.61.6.0/24" }
+}
+
+# The FIRST node creates the cluster and holds the VIP; the others join through the VIP.
+nodes = [
+  { name = "hv-1", host = 2 },
+  { name = "hv-2", host = 3 },
+  # The default C3_CPUS quota (500 vCPU per region) fits two 192-vCPU metal nodes. A third goes to another
+  # region (add it to `subnets`) or needs a quota increase:
+  # { name = "hv-3", host = 2, zone = "europe-west4-b" },
+]
+
+# Extra Hyperdisk per node, added to Longhorn by stage 2 (matched by WWN, never by device name).
+data_disks = [
+  { size_gb = 500 },
+]
+
+# Google Cloud NetApp Volumes pool for RWX VM disks over NFS via Trident (Flex Unified, 1 TiB minimum).
+netapp = { enabled = true }
+
+# GCE Persistent Disk CSI driver identity (Hyperdisk multi-writer RWX volumes, live migration within a zone).
+# NOT SUPPORTED BY GOOGLE outside GKE. Off by default.
+# pd_csi = true

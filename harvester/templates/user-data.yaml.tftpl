@@ -1,0 +1,10 @@
+#cloud-config
+ssh_authorized_keys:
+  - ${ssh_public_key}
+package_update: true
+packages: [qemu-guest-agent, iperf3, fio, stress-ng]
+runcmd:
+  - [systemctl, enable, --now, qemu-guest-agent]
+%{ if stress ~}
+  - [sh, -c, "nohup stress-ng --cpu ${cpu} --cpu-load 25 --timeout 0 >/dev/null 2>&1 &"]
+%{ endif ~}

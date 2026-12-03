@@ -1,0 +1,76 @@
+#!/bin/bash
+# Boot server: download + verify Harvester artifacts, publish install configs from instance metadata.
+# Runs on every boot; idempotent. Output goes to the serial console (lines prefixed HV-BOOT).
+set -euo pipefail
+log() { echo "HV-BOOT: $*"; }
+
+V='${version}'
+DIR=/var/www/html/${boot_path}
+MD=http://169.254.169.254/computeMetadata/v1/instance/attributes
+U=https://releases.rancher.com/harvester/$V
+
+if ! command -v nginx >/dev/null; then
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx >/dev/null
+fi
+rm -f /var/www/html/index.nginx-debian.html
+mkdir -p "$DIR"
+cd "$DIR"
+
+if [ ! -f READY ]; then
+  for f in vmlinuz-amd64 initrd-amd64 rootfs-amd64.squashfs amd64.iso amd64.sha512; do
+    [ -s "harvester-$V-$f" ] && continue
+    log "downloading $f"
+    # no --compressed: releases.rancher.com (GCS) may gzip-transcode otherwise
+    curl -fsSL --retry 5 -o "harvester-$V-$f.part" "$U/harvester-$V-$f"
+    mv "harvester-$V-$f.part" "harvester-$V-$f"
+  done
+  log "verifying sha512"
+  if ! sha512sum --ignore-missing -c "harvester-$V-amd64.sha512" > verify.txt 2>&1; then
+    log "CHECKSUM FAILED, deleting artifacts; reboot or re-run the startup script to retry"
+    cat verify.txt
+    rm -f harvester-*
+    exit 1
+  fi
+  [ "$(grep -c ': OK$' verify.txt)" -ge 4 ] || { log "expected 4 verified files"; cat verify.txt; exit 1; }
+fi
+
+# Config publisher: every hv-config-<node> metadata key becomes <node>.yaml, unless <node>.joined exists
+# (post-install.sh touches it once the node is Ready and deletes the file). Runs from a timer, so nodes
+# added later with `terraform apply` get their config without touching this server.
+cat > /usr/local/sbin/hv-publish-configs <<'PUB'
+#!/bin/bash
+set -u
+DIR=/var/www/html/${boot_path}
+MD=http://169.254.169.254/computeMetadata/v1/instance/attributes
+keys=$(curl -fsS -H 'Metadata-Flavor: Google' "$MD/") || exit 0
+for k in $(echo "$keys" | grep '^hv-config-'); do
+  n=$${k#hv-config-}
+  [ -f "$DIR/$n.joined" ] && { rm -f "$DIR/$n.yaml"; continue; }
+  curl -fsS -H 'Metadata-Flavor: Google' "$MD/$k" -o "$DIR/.$n.tmp" && chmod a+r "$DIR/.$n.tmp" && mv "$DIR/.$n.tmp" "$DIR/$n.yaml"
+done
+PUB
+chmod 755 /usr/local/sbin/hv-publish-configs
+cat > /etc/systemd/system/hv-publish-configs.service <<'UNIT'
+[Unit]
+Description=Publish Harvester install configs from instance metadata
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hv-publish-configs
+UNIT
+cat > /etc/systemd/system/hv-publish-configs.timer <<'UNIT'
+[Unit]
+Description=Publish Harvester install configs every 30s
+[Timer]
+OnBootSec=5
+OnUnitActiveSec=30
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now hv-publish-configs.timer
+/usr/local/sbin/hv-publish-configs
+
+chmod -R a+rX "$DIR"
+touch READY
+log "ready: $(ls "$DIR" | tr '\n' ' ')"

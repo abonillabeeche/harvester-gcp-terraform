@@ -1,0 +1,35 @@
+scheme_version: 1
+%{ if role == "join" ~}
+# Join through the VIP, never a public IP: the firewall blocks node -> public IP and the join loops on
+# "Error while connecting to Rancher to verify CA necessity".
+server_url: ${jsonencode("https://${vip}:443")}
+%{ endif ~}
+token: ${jsonencode(token)}
+os:
+  hostname: ${jsonencode(hostname)}
+  password: ${jsonencode(os_password)}
+  ssh_authorized_keys:
+    - ${jsonencode(ssh_public_key)}
+  # GCE metadata server answers DNS and NTP on the link-local address.
+  dns_nameservers: [169.254.169.254, 8.8.8.8]
+  ntp_servers: [169.254.169.254]
+install:
+  mode: ${role}
+  automatic: true
+%{ if role == "create" ~}
+  vip: ${jsonencode(vip)}
+  vip_mode: static
+%{ endif ~}
+  management_interface:
+    interfaces:
+      - name: ${jsonencode(nic_name)}
+        hwAddr: ${jsonencode(mac)}
+    # GCE hands out a /32 with an on-link gateway: DHCP is the only sane choice.
+    method: dhcp
+    mtu: ${mtu}
+    bond_options: {mode: active-backup, miimon: 100}
+  device: ${jsonencode(install_device)}
+  persistent_partition_size: ${jsonencode(persistent_partition_size)}
+  iso_url: ${jsonencode(iso_url)}
+  skipchecks: true
+  tty: ttyS0,115200n8

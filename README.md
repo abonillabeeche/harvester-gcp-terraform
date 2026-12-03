@@ -10,8 +10,9 @@ Two Terraform stages that build a Harvester cluster on Google Compute Engine bar
   images, NetApp Trident with an RWX StorageClass, an optional GCE PD CSI driver, and a batch of VMs.
 
 Tested 2026-12-03 with Harvester **v1.10.0-rc4** on 3 × `c3-highcpu-192-metal` (two in europe-west1-b, one in
-europe-west4-b): `terraform apply` to two Ready nodes in about **36 minutes**, live migration verified inside the
-guest on all storage options below.
+europe-west4-b), from a fresh clone of this repo with the openSUSE Leap bootstrap: `kexec` to three Ready nodes in
+**25 minutes**; stage 2 (98 resources) in one apply; live migration verified inside the guest on all three storage
+options (Longhorn and NetApp Volumes across regions); `terraform destroy` of both stages leaves nothing behind.
 
 ```mermaid
 flowchart LR

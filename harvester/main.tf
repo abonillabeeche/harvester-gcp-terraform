@@ -240,6 +240,7 @@ resource "kubectl_manifest" "vm" {
 resource "kubectl_manifest" "longhorn_overprovisioning" {
   server_side_apply = true
   force_conflicts   = true
+  apply_only        = true # built-in Longhorn setting: may be modified, never deleted (webhook refuses)
   yaml_body = yamlencode({
     apiVersion = "longhorn.io/v1beta2"
     kind       = "Setting"

@@ -5,7 +5,7 @@ Two Terraform stages that build a Harvester cluster on Google Compute Engine bar
 
 - **`infra/`, stage 1 (GCP):** VPC with jumbo MTU, firewall, a boot server, the metal nodes, Hyperdisk data
   disks, an optional Google Cloud NetApp Volumes pool and service accounts. Every node installs Harvester by itself
-  (Ubuntu → `kexec` → unattended installer) from a GCE startup script.
+  (openSUSE Leap instance → `kexec` → unattended installer) from a GCE startup script.
 - **`harvester/`, stage 2 (inside Harvester):** Longhorn data disks, a Kube-OVN overlay network for VMs, cloud
   images, NetApp Trident with an RWX StorageClass, an optional GCE PD CSI driver, and a batch of VMs.
 
@@ -34,8 +34,10 @@ flowchart LR
 ## Why it works this way
 
 GCE has no way to boot your own ISO or iPXE image on bare metal. It boots its own images, and those boot **UEFI**
-on C3 metal. Each node therefore starts Ubuntu 24.04, checks itself and `kexec`s straight into the Harvester
-installer with an unattended config, all from its startup script. The checks protect against the mistakes that
+on C3 metal. Each node therefore starts as an **openSUSE Leap** instance (Google's `opensuse-cloud/opensuse-leap`
+image: UEFI, the IDPF NIC driver, no premium license), checks itself and `kexec`s straight into the Harvester
+installer with an unattended config, all from its startup script. Avoid premium images such as on-demand SLES for
+this step: GCE keeps the image license on the boot disk, so it would keep billing after Harvester replaces the OS. The checks protect against the mistakes that
 cost time when this was done by hand:
 
 | Lesson | How the code handles it |
@@ -80,7 +82,7 @@ cp terraform.tfvars.example terraform.tfvars                     # project, admi
 scripts/find-capacity.sh <project> c3-highcpu-192-metal 2 europe-west1-b europe-west1-c europe-west4-b us-central1-a
 #   europe-west1-b: RESERVED 2 x c3-highcpu-192-metal as 'hv-capacity'
 
-# 2. Build. Nodes install themselves: ~3 min to Ubuntu, ~14 min installer, joiners ~13 min after node 1.
+# 2. Build. Nodes install themselves: a few minutes to boot openSUSE, ~14 min installer, joiners ~13 min after node 1.
 terraform init
 terraform apply -var zone=europe-west1-b
 scripts/find-capacity.sh --release europe-west1-b                # the instances now hold the capacity

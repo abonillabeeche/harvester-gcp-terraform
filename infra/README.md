@@ -9,8 +9,8 @@ Creates everything in Google Cloud and lets every node install Harvester by itse
 | `google_compute_network` `<name>-net` | custom subnets, **MTU from `var.mtu` (8896)** |
 | subnet per region in `subnets` | primary range for nodes, secondary range `vips` for the cluster VIP |
 | firewall `<name>-admin` / `<name>-internal` | 22/443/6443 from `admin_cidrs`; everything between node and VIP ranges |
-| `<name>-boot` (e2-medium) | downloads + sha512-verifies the Harvester ISO, kernel, initrd, rootfs; serves them and the per-node install configs on a random path over the internal network; a timer publishes configs for nodes added later |
-| `<name>-<node>` (metal) | Ubuntu 24.04 image, Hyperdisk Balanced boot disk, `on_host_maintenance = TERMINATE`; first node carries the VIP alias IP |
+| `<name>-boot` (e2-medium, openSUSE Leap) | downloads + sha512-verifies the Harvester ISO, kernel, initrd, rootfs; serves them and the per-node install configs on a random path over the internal network; a timer publishes configs for nodes added later |
+| `<name>-<node>` (metal) | openSUSE Leap image (`bootstrap_image`), Hyperdisk Balanced boot disk, `on_host_maintenance = TERMINATE`; first node carries the VIP alias IP |
 | data disks | `data_disks` Hyperdisks per node, hot-attached with `google_compute_attached_disk` (never recreates a node) |
 | NetApp Volumes (optional) | Private Service Access range + peering, Flex Unified storage pool, Trident service account (`roles/netapp.admin`) + key |
 | PD CSI identity (optional) | service account, custom role (instance get, attach/detach disk, disk get), `compute.storageAdmin`, `iam.serviceAccountUser`, key |
@@ -38,7 +38,8 @@ node stops before touching the disk and prints the fix.
 | `project` | – | GCP project ID |
 | `name` | `hv` | prefix for all resource names |
 | `admin_cidrs` | – | who may reach 22/443/6443 on the public IPs |
-| `ssh_public_key`, `ssh_user` | –, `hvadmin` | key for the Ubuntu phase and Harvester's `rancher` user |
+| `ssh_public_key`, `ssh_user` | –, `hvadmin` | key for the openSUSE bootstrap phase and Harvester's `rancher` user |
+| `bootstrap_image` | `opensuse-cloud/opensuse-leap` | image nodes and the boot server start from; needs UEFI + IDPF; avoid premium (license-billed) images |
 | `harvester_version` | `v1.10.0-rc4` | release tag on releases.rancher.com |
 | `mtu` | `8896` | VPC MTU (1300–8896), also the Harvester management MTU |
 | `zone`, `machine_type` | `europe-west1-b`, `c3-highcpu-192-metal` | defaults for nodes |
